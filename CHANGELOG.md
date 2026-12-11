@@ -7,6 +7,26 @@ o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.3.0] — 2026-12-11
+
+### Adicionado
+
+- Instalador para Windows (`beyond-tv-…-setup.exe`). O servidor vira um
+  serviço do Windows: liga junto com o PC, mesmo sem ninguém logado, volta
+  sozinho se cair e não deixa janela aberta. O firewall é liberado na
+  instalação, sem a pergunta do Windows. O atalho *Beyond TV* abre o painel
+  numa janela própria.
+- O instalador importa os dados de quem já usava o `Iniciar Beyond TV.bat`
+  (TVs pareadas, mídias, playlists e login), sem alterar a pasta antiga.
+- Os dados passam a ficar em `C:\ProgramData\BeyondTV`: atualizar é só rodar
+  o instalador da versão nova por cima.
+
+### Mudado
+
+- O zip com o `.bat` continua nas releases como versão portátil.
+- O `tool/build-server-windows.ps1` recusa remontar uma pasta de `dist\` que
+  tenha dados de um servidor em uso (`data\`), em vez de apagá-los.
+
 ## [1.2.1] — 2026-10-19
 
 ### Corrigido

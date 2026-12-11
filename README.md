@@ -11,11 +11,12 @@ Você precisa de um PC com Windows e de TVs (ou TV boxes) Android 7 ou mais
 novo, todos na mesma rede.
 
 1. Baixe em [Releases](https://github.com/abiass/beyond-TV/releases/latest)
-   o `beyond-tv-server-…-windows-x64.zip` e o `beyond-tv-….apk`.
-2. **No PC:** descompacte o zip e dê dois cliques em
-   `Iniciar Beyond TV.bat`. Quando o Windows perguntar sobre o firewall,
-   permita o acesso em redes **privadas**.
-3. Abra `http://localhost:8787` no navegador e crie o administrador.
+   o `beyond-tv-…-setup.exe` e o `beyond-tv-….apk`.
+2. **No PC:** rode o `beyond-tv-…-setup.exe`. Ele instala o servidor como
+   serviço do Windows, que liga junto com o PC (mesmo sem ninguém logado),
+   e libera o firewall em redes privadas.
+3. Abra o atalho **Beyond TV** (na área de trabalho ou no Menu Iniciar) e
+   crie o administrador. O painel abre numa janela própria.
 4. **Na TV:** instale o APK por pen drive ou `adb`
    ([passo a passo](docs/instalacao-tv.md)) e abra o app.
 5. A TV acha o servidor sozinha (se não achar, use **Digitar IP** com o IP
@@ -26,8 +27,32 @@ novo, todos na mesma rede.
    o que cada TV (ou grupo de TVs) exibe. Em **Agenda** você troca o
    conteúdo por dia e horário.
 
-Os dados ficam na pasta `data`, ao lado do `.bat`. Para atualizar o servidor,
-troque os outros arquivos e mantenha essa pasta.
+Só um PC da rede precisa do instalador: é ele que guarda os dados e fala com
+as TVs. Os outros PCs acessam o painel pelo navegador, em
+`http://<IP-desse-PC>:8787`.
+
+### Instalação no PC
+
+- **Atualizar:** rode o instalador da versão nova por cima. TVs, mídias e
+  login continuam lá.
+- **Já usava o `Iniciar Beyond TV.bat`?** Feche a janela dele e rode o
+  instalador. Ele pergunta se você quer importar os dados: escolha a pasta
+  do `.bat` e as TVs continuam pareadas, sem refazer nada.
+- **Onde ficam os dados:** `C:\ProgramData\BeyondTV\data` (banco e mídias).
+  Os registros do servidor ficam em `C:\ProgramData\BeyondTV\logs`. Para
+  fazer backup, pare o serviço *Beyond TV* (em `services.msc`) e copie a
+  pasta `data`.
+- **"O Windows protegeu o computador":** o instalador não tem assinatura
+  digital paga, então o Windows avisa na primeira vez. Clique em **Mais
+  informações** e depois em **Executar assim mesmo**.
+- **As TVs não acham o PC:** o firewall é liberado só em redes privadas e
+  de domínio. Se o Windows marcou a rede como pública, mude em
+  *Configurações → Rede e Internet → Propriedades*.
+- **Desinstalar:** pelo *Adicionar ou remover programas*. O desinstalador
+  pergunta se apaga os dados também.
+- **Sem instalar:** o `beyond-tv-server-…-windows-x64.zip` é a versão
+  portátil. Descompacte, dê dois cliques em `Iniciar Beyond TV.bat` e abra
+  `http://localhost:8787`. Os dados ficam na pasta `data`, ao lado do `.bat`.
 
 | Mídia | Playlist | Agenda |
 |-------|----------|--------|
@@ -99,8 +124,14 @@ TV de verdade (adb, pen drive, abrir ao ligar e modo quiosque), veja
 
 | O quê | Comando | Resultado |
 |-------|---------|-----------|
-| Servidor para Windows | `powershell -ExecutionPolicy Bypass -File tool\build-server-windows.ps1` | `dist\beyond-tv-server-<versão>-windows-x64.zip` |
+| Servidor para Windows | `powershell -ExecutionPolicy Bypass -File tool\build-server-windows.ps1` | `dist\beyond-tv-<versão>-setup.exe` e `dist\beyond-tv-server-<versão>-windows-x64.zip` |
 | APK assinado | `cd apps/tv && flutter build apk --release` | `apps/tv/build/app/outputs/flutter-apk/app-release.apk` |
+
+O instalador precisa do [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+(`winget install JRSoftware.InnoSetup`). Sem ele, o script gera só o zip. O
+script baixa o [WinSW](https://github.com/winsw/winsw), que roda o servidor
+como serviço do Windows, e confere o hash do arquivo. Os arquivos do
+instalador ficam em `tool/installer/`.
 
 O APK de release precisa do `apps/tv/android/key.properties` (veja a seção
 de assinatura em [docs/instalacao-tv.md](docs/instalacao-tv.md)). Guarde a
