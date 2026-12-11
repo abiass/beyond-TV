@@ -39,7 +39,7 @@ import 'realtime/screenshots.dart';
 import 'schedules/schedule_store.dart';
 
 /// Versão do servidor exposta em `/health`.
-const serverVersion = '1.2.1';
+const serverVersion = '1.3.0';
 
 /// Monta o handler HTTP completo do servidor.
 ///
