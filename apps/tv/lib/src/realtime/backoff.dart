@@ -5,7 +5,7 @@ import 'dart:math';
 class Backoff {
   Backoff({
     this.initial = const Duration(seconds: 1),
-    this.max = const Duration(seconds: 60),
+    this.max = const Duration(seconds: 30),
     this.jitter = 0.2,
     Random? random,
   }) : _random = random ?? Random();
