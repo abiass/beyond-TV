@@ -30,6 +30,28 @@ void main() {
     expect(() => result.bytes, throwsFormatException);
   });
 
+  test('controle ao vivo: skipIfUnchanged e resposta "sem mudança"', () {
+    const plain = ScreenshotRequest(requestId: 'r1', maxWidth: 960);
+    expect(plain.toJson(), {'requestId': 'r1', 'maxWidth': 960});
+    expect(ScreenshotRequest.fromJson(plain.toJson()).skipIfUnchanged, false);
+
+    const live = ScreenshotRequest(requestId: 'r2', skipIfUnchanged: true);
+    expect(ScreenshotRequest.fromJson(live.toJson()).skipIfUnchanged, true);
+
+    const unchanged = ScreenshotResult.unchanged(requestId: 'r2');
+    expect(unchanged.toJson(), {'requestId': 'r2', 'unchanged': true});
+    final decoded = ScreenshotResult.fromJson(unchanged.toJson());
+    expect(decoded.unchanged, true);
+    expect(decoded.requestId, 'r2');
+
+    // Sem `unchanged`, mime e data continuam obrigatórios.
+    expect(
+      () => ScreenshotResult.fromJson({'requestId': 'r3'}),
+      throwsA(isA<ProtocolException>()),
+    );
+    expect(WsPaths.liveOf('a b'), '/ws/live/a%20b');
+  });
+
   test('payloads simples fazem ida e volta', () {
     expect(
       ScreenshotRequest.fromJson(

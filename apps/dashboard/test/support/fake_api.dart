@@ -720,7 +720,6 @@ class FakeApi implements ApiClient {
 
   /// TVs em que o controle ao vivo foi aberto.
   final liveStarted = <String>[];
-  int liveFrames = 0;
 
   /// Entradas do controle remoto, em ordem.
   final inputs = <RemoteInput>[];
@@ -733,13 +732,6 @@ class FakeApi implements ApiClient {
     _maybeFail();
     if (liveError case final error?) throw error;
     liveStarted.add(id);
-  }
-
-  @override
-  Future<void> requestLiveFrame(String id) async {
-    _maybeFail();
-    if (liveError case final error?) throw error;
-    liveFrames++;
   }
 
   @override
