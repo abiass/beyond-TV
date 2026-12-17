@@ -19,12 +19,23 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.zip.CRC32
 
 class MainActivity : FlutterActivity() {
     /** Comprime as capturas uma de cada vez, sem criar uma thread por quadro. */
     private val compressor = Executors.newSingleThreadExecutor()
+
+    /**
+     * Assinatura da última imagem devolvida, para o controle ao vivo pular a
+     * tela parada. Só é usada na thread do [compressor].
+     */
+    private var lastSignature: Long? = null
+
+    /** Reaproveitado entre quadros para não alocar a tela a cada captura. */
+    private var pixelBuffer: ByteBuffer? = null
 
     override fun onDestroy() {
         compressor.shutdown()
@@ -37,7 +48,8 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 if (call.method == "capture") {
                     val maxWidth = call.argument<Int>("maxWidth") ?: DEFAULT_MAX_WIDTH
-                    captureScreen(maxWidth, result)
+                    val skipIfUnchanged = call.argument<Boolean>("skipIfUnchanged") ?: false
+                    captureScreen(maxWidth, skipIfUnchanged, result)
                 } else {
                     result.notImplemented()
                 }
@@ -112,8 +124,11 @@ class MainActivity : FlutterActivity() {
      * O `PixelCopy` já reduz a imagem ao tamanho do bitmap de destino, na GPU:
      * não aloca a tela inteira (33 MB numa TV 4K) a cada quadro do controle
      * ao vivo nem reduz na CPU depois.
+     *
+     * Com [skipIfUnchanged], responde [UNCHANGED] se a tela está igual à da
+     * última imagem devolvida: não comprime nem envia nada.
      */
-    private fun captureScreen(maxWidth: Int, result: MethodChannel.Result) {
+    private fun captureScreen(maxWidth: Int, skipIfUnchanged: Boolean, result: MethodChannel.Result) {
         val surface = findView(window.decorView) { it is SurfaceView && it.isShown } as SurfaceView?
         val source: View = surface ?: window.decorView
         if (source.width <= 0 || source.height <= 0) {
@@ -132,14 +147,14 @@ class MainActivity : FlutterActivity() {
             when {
                 status != PixelCopy.SUCCESS -> {
                     bitmap.recycle()
-                    captureWebView(maxWidth, result, "PixelCopy: $status")
+                    captureWebView(maxWidth, skipIfUnchanged, result, "PixelCopy: $status")
                 }
                 isMostlyBlack(bitmap) && hasWebView() -> {
                     bitmap.recycle()
-                    captureWebView(maxWidth, result, "cópia preta")
+                    captureWebView(maxWidth, skipIfUnchanged, result, "cópia preta")
                 }
                 // Tela escura de verdade (ex.: "Aguardando conteúdo").
-                else -> compressInBackground(bitmap, maxWidth, result)
+                else -> compressInBackground(bitmap, maxWidth, skipIfUnchanged, result)
             }
         }
         try {
@@ -149,12 +164,12 @@ class MainActivity : FlutterActivity() {
                     PixelCopy.request(window, bitmap, onCopied, Handler(Looper.getMainLooper()))
                 else -> {
                     bitmap.recycle()
-                    captureWebView(maxWidth, result, "sem SurfaceView")
+                    captureWebView(maxWidth, skipIfUnchanged, result, "sem SurfaceView")
                 }
             }
         } catch (e: Exception) {
             bitmap.recycle()
-            captureWebView(maxWidth, result, e.message ?: "erro")
+            captureWebView(maxWidth, skipIfUnchanged, result, e.message ?: "erro")
         }
     }
 
@@ -164,7 +179,12 @@ class MainActivity : FlutterActivity() {
     private fun hasWebView(): Boolean = findWebView() != null
 
     /** Reserva: desenha a WebView visível num bitmap. */
-    private fun captureWebView(maxWidth: Int, result: MethodChannel.Result, reason: String) {
+    private fun captureWebView(
+        maxWidth: Int,
+        skipIfUnchanged: Boolean,
+        result: MethodChannel.Result,
+        reason: String,
+    ) {
         val webView = findWebView()
         if (webView == null) {
             result.error("capture_failed", "Captura falhou ($reason) e não há site na tela", null)
@@ -176,7 +196,7 @@ class MainActivity : FlutterActivity() {
             val canvas = Canvas(bitmap)
             canvas.scale(width.toFloat() / webView.width, height.toFloat() / webView.height)
             webView.draw(canvas)
-            compressInBackground(bitmap, maxWidth, result)
+            compressInBackground(bitmap, maxWidth, skipIfUnchanged, result)
         } catch (e: Exception) {
             result.error("capture_failed", e.message, null)
         }
@@ -216,17 +236,31 @@ class MainActivity : FlutterActivity() {
     }
 
     /** Reduz e comprime fora da thread principal; responde na thread principal. */
-    private fun compressInBackground(bitmap: Bitmap, maxWidth: Int, result: MethodChannel.Result) {
+    private fun compressInBackground(
+        bitmap: Bitmap,
+        maxWidth: Int,
+        skipIfUnchanged: Boolean,
+        result: MethodChannel.Result,
+    ) {
         try {
             compressor.execute {
-                val outcome: Result<ByteArray> = try {
-                    Result.success(scaleAndCompress(bitmap, maxWidth))
+                val outcome: Result<Any> = try {
+                    val signature = signatureOf(bitmap)
+                    if (skipIfUnchanged && signature == lastSignature) {
+                        bitmap.recycle()
+                        Result.success(UNCHANGED)
+                    } else {
+                        val bytes = scaleAndCompress(bitmap, maxWidth)
+                        lastSignature = signature
+                        Result.success(bytes)
+                    }
                 } catch (e: Exception) {
+                    if (!bitmap.isRecycled) bitmap.recycle()
                     Result.failure(e)
                 }
                 runOnUiThread {
                     outcome.fold(
-                        onSuccess = { bytes -> result.success(bytes) },
+                        onSuccess = { value -> result.success(value) },
                         onFailure = { e ->
                             result.error("capture_failed", e.message ?: "erro ao comprimir a imagem", null)
                         },
@@ -238,6 +272,24 @@ class MainActivity : FlutterActivity() {
             bitmap.recycle()
             result.error("capture_failed", "App fechando", null)
         }
+    }
+
+    /**
+     * CRC32 dos pixels mais as dimensões: barato (o bitmap já vem reduzido
+     * pelo PixelCopy) perto de comprimir um JPEG.
+     */
+    private fun signatureOf(bitmap: Bitmap): Long {
+        val size = bitmap.byteCount
+        var buffer = pixelBuffer
+        if (buffer == null || buffer.capacity() != size) {
+            buffer = ByteBuffer.allocate(size)
+            pixelBuffer = buffer
+        }
+        buffer!!.clear()
+        bitmap.copyPixelsToBuffer(buffer)
+        val crc = CRC32()
+        crc.update(buffer.array(), buffer.arrayOffset(), size)
+        return (crc.value shl 32) xor (bitmap.width.toLong() shl 16) xor bitmap.height.toLong()
     }
 
     private fun scaleAndCompress(bitmap: Bitmap, maxWidth: Int): ByteArray {
@@ -263,5 +315,8 @@ class MainActivity : FlutterActivity() {
         private const val SYSTEM_CHANNEL = "beyond_tv/system"
         private const val DEFAULT_MAX_WIDTH = 1280
         private const val JPEG_QUALITY = 70
+
+        /** Resposta ao Dart quando a tela não mudou (`PlatformScreenCapturer.unchanged`). */
+        private const val UNCHANGED = "unchanged"
     }
 }

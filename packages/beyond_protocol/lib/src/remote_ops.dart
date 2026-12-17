@@ -18,17 +18,33 @@ const screenshotMimes = {'image/jpeg', 'image/png'};
 /// Largura dos quadros do controle ao vivo: menor, para chegarem rápido.
 const liveFrameMaxWidth = 960;
 
+/// Largura dos quadros quando a TV demora para capturar: menos pixels para
+/// copiar, comprimir e enviar.
+const liveFrameMinWidth = 720;
+
 /// Intervalo mínimo entre quadros do controle ao vivo da mesma TV.
 const liveFrameCooldown = Duration(milliseconds: 100);
 
+/// Intervalo entre quadros enquanto a tela da TV não muda.
+const liveIdleInterval = Duration(milliseconds: 300);
+
+/// Quadros pedidos à TV ao mesmo tempo: enquanto um viaja, ela já captura
+/// o seguinte.
+const liveFramesInFlight = 2;
+
 /// Payload do `cmd.screenshot`: o servidor pede uma captura.
 final class ScreenshotRequest {
-  const ScreenshotRequest({required this.requestId, this.maxWidth});
+  const ScreenshotRequest({
+    required this.requestId,
+    this.maxWidth,
+    this.skipIfUnchanged = false,
+  });
 
   factory ScreenshotRequest.fromJson(Map<String, Object?> json) =>
       ScreenshotRequest(
         requestId: json.field<String>('requestId'),
         maxWidth: json.optionalField<int>('maxWidth'),
+        skipIfUnchanged: json.optionalField<bool>('skipIfUnchanged') ?? false,
       );
 
   final String requestId;
@@ -36,19 +52,32 @@ final class ScreenshotRequest {
   /// Largura máxima pedida; sem ela, [screenshotMaxWidth].
   final int? maxWidth;
 
+  /// Controle ao vivo (1.4): se a tela não mudou desde a última captura
+  /// enviada, a TV responde [ScreenshotResult.unchanged] em vez da imagem.
+  /// TVs antigas ignoram o campo e mandam a imagem sempre.
+  final bool skipIfUnchanged;
+
   Map<String, Object?> toJson() => {
         'requestId': requestId,
         if (maxWidth != null) 'maxWidth': maxWidth,
+        if (skipIfUnchanged) 'skipIfUnchanged': true,
       };
 }
 
-/// Payload do `screenshot.result`: a imagem em base64.
+/// Payload do `screenshot.result`: a imagem em base64, ou só o aviso de que
+/// a tela não mudou ([unchanged]).
 final class ScreenshotResult {
   const ScreenshotResult({
     required this.requestId,
     required this.mime,
     required this.data,
-  });
+  }) : unchanged = false;
+
+  /// A tela está igual à da última captura enviada: não há imagem.
+  const ScreenshotResult.unchanged({required this.requestId})
+      : mime = '',
+        data = '',
+        unchanged = true;
 
   factory ScreenshotResult.fromBytes({
     required String requestId,
@@ -61,32 +90,40 @@ final class ScreenshotResult {
         data: base64Encode(bytes),
       );
 
-  factory ScreenshotResult.fromJson(Map<String, Object?> json) =>
-      ScreenshotResult(
-        requestId: json.field<String>('requestId'),
-        mime: json.field<String>('mime'),
-        data: json.field<String>('data'),
-      );
+  factory ScreenshotResult.fromJson(Map<String, Object?> json) {
+    final requestId = json.field<String>('requestId');
+    if (json.optionalField<bool>('unchanged') ?? false) {
+      return ScreenshotResult.unchanged(requestId: requestId);
+    }
+    return ScreenshotResult(
+      requestId: requestId,
+      mime: json.field<String>('mime'),
+      data: json.field<String>('data'),
+    );
+  }
 
   final String requestId;
 
-  /// Um de [screenshotMimes].
+  /// Um de [screenshotMimes]; vazio quando [unchanged].
   final String mime;
 
-  /// Imagem em base64 (padrão, com `=`).
+  /// Imagem em base64 (padrão, com `=`); vazio quando [unchanged].
   final String data;
+
+  /// A TV não mandou imagem porque a tela não mudou (só em resposta a um
+  /// pedido com [ScreenshotRequest.skipIfUnchanged]).
+  final bool unchanged;
 
   /// Os bytes da imagem. Lança [FormatException] se [data] não é base64.
   Uint8List get bytes => base64Decode(data);
 
-  Map<String, Object?> toJson() => {
-        'requestId': requestId,
-        'mime': mime,
-        'data': data,
-      };
+  Map<String, Object?> toJson() => unchanged
+      ? {'requestId': requestId, 'unchanged': true}
+      : {'requestId': requestId, 'mime': mime, 'data': data};
 
   @override
-  String toString() => 'ScreenshotResult($requestId, $mime)';
+  String toString() =>
+      'ScreenshotResult($requestId, ${unchanged ? 'unchanged' : mime})';
 }
 
 /// Payload do `error`: a TV não conseguiu atender a mensagem [ref].

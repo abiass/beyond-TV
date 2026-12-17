@@ -16,7 +16,13 @@ class CapturedImage {
 /// Captura a tela da TV.
 abstract interface class ScreenCapturer {
   /// Captura a tela com no máximo [maxWidth] pixels de largura.
-  Future<CapturedImage> capture({required int maxWidth});
+  ///
+  /// Com [skipIfUnchanged], devolve `null` se a tela está igual à da última
+  /// captura devolvida (controle ao vivo com a tela parada).
+  Future<CapturedImage?> capture({
+    required int maxWidth,
+    bool skipIfUnchanged = false,
+  });
 }
 
 /// Usa o `PixelCopy` do Android (inclui WebView e vídeo). Se o canal nativo
@@ -33,15 +39,22 @@ class PlatformScreenCapturer implements ScreenCapturer {
   /// Chave do `RepaintBoundary` que envolve o app.
   final GlobalKey? boundaryKey;
 
+  /// Resposta do canal nativo quando a tela não mudou.
+  static const unchanged = 'unchanged';
+
   @override
-  Future<CapturedImage> capture({required int maxWidth}) async {
+  Future<CapturedImage?> capture({
+    required int maxWidth,
+    bool skipIfUnchanged = false,
+  }) async {
     try {
-      final bytes = await _channel.invokeMethod<Uint8List>(
-        'capture',
-        {'maxWidth': maxWidth},
-      );
-      if (bytes != null && bytes.isNotEmpty) {
-        return CapturedImage(bytes: bytes, mime: 'image/jpeg');
+      final result = await _channel.invokeMethod<Object>('capture', {
+        'maxWidth': maxWidth,
+        if (skipIfUnchanged) 'skipIfUnchanged': true,
+      });
+      if (result == unchanged && skipIfUnchanged) return null;
+      if (result is Uint8List && result.isNotEmpty) {
+        return CapturedImage(bytes: result, mime: 'image/jpeg');
       }
     } on MissingPluginException {
       // Sem o lado nativo: usa a árvore do Flutter.

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:beyond_protocol/beyond_protocol.dart';
 import 'package:flutter/gestures.dart';
@@ -10,16 +11,24 @@ import 'package:go_router/go_router.dart';
 import '../api/api_client.dart';
 import '../auth/auth_controller.dart';
 import '../realtime/admin_events.dart';
+import '../realtime/live_connection.dart';
 import '../router.dart';
 import 'devices_controller.dart';
 
-/// Espera por um quadro antes de pedir outro (a TV pode ter falhado a
-/// captura sem avisar).
-const liveFrameWait = Duration(seconds: 2);
+/// Transforma os bytes de um quadro (JPEG) em imagem. Os testes trocam.
+typedef LiveFrameDecoder = Future<ui.Image> Function(Uint8List bytes);
 
-/// Pausa entre um quadro recebido e o pedido do próximo: só o bastante
-/// para a tela ser redesenhada.
-const liveFrameGap = Duration(milliseconds: 16);
+Future<ui.Image> _decodeFrame(Uint8List bytes) async {
+  final codec = await ui.instantiateImageCodec(bytes);
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
+    codec.dispose();
+  }
+}
+
+final liveFrameDecoderProvider =
+    Provider<LiveFrameDecoder>((ref) => _decodeFrame);
 
 /// Junta as letras digitadas antes de enviar, para não mandar uma
 /// requisição por tecla.
@@ -39,14 +48,21 @@ class LiveControlPage extends ConsumerStatefulWidget {
 class _LiveControlPageState extends ConsumerState<LiveControlPage> {
   final _focus = FocusNode(debugLabel: 'controle ao vivo');
   StreamSubscription<Envelope>? _sub;
-  Timer? _frameTimer;
+  LiveConnection? _live;
+  Timer? _startTimer;
   Timer? _typingTimer;
   Timer? _scrollTimer;
   Timer? _noticeTimer;
-  DateTime? _capturedAt;
+  ui.Image? _image;
   String? _status = 'Conectando à TV…';
   String? _notice;
   bool _disposed = false;
+
+  /// Um quadro está sendo decodificado; o que chegar enquanto isso espera
+  /// em [_nextFrame] (só o mais novo).
+  bool _decoding = false;
+  Uint8List? _nextFrame;
+
   final _typed = StringBuffer();
   double _scrollDy = 0;
   Offset _scrollAt = const Offset(0.5, 0.5);
@@ -59,6 +75,14 @@ class _LiveControlPageState extends ConsumerState<LiveControlPage> {
   void initState() {
     super.initState();
     _sub = ref.read(adminEventsProvider).events.listen(_onEvent);
+    _live = LiveConnection(
+      uri: liveSocketUri(_api.baseUri, _id),
+      connector: ref.read(adminSocketConnectorProvider),
+      onFrame: _onFrame,
+      onMessage: _onEvent,
+      onState: _onLiveState,
+      onUnauthorized: () => ref.read(authProvider.notifier).sessionExpired(),
+    )..start();
     unawaited(_start());
   }
 
@@ -66,72 +90,90 @@ class _LiveControlPageState extends ConsumerState<LiveControlPage> {
   void dispose() {
     _disposed = true;
     _sub?.cancel();
-    _frameTimer?.cancel();
+    _live?.dispose();
+    _startTimer?.cancel();
     _typingTimer?.cancel();
     _scrollTimer?.cancel();
     _noticeTimer?.cancel();
+    _image?.dispose();
     _focus.dispose();
     super.dispose();
   }
 
+  /// Registra a abertura na auditoria (quem controlou qual TV). Os quadros
+  /// vêm pelo canal ao vivo, independente disto.
   Future<void> _start() async {
     try {
       await _api.startLiveControl(_id);
     } on ApiException catch (e) {
-      if (!_disposed) setState(() => _status = e.message);
-      _retryLater(const Duration(seconds: 3), _start);
+      if (_disposed) return;
+      if (_image == null) setState(() => _status = e.message);
+      _startTimer = Timer(const Duration(seconds: 3), () {
+        if (!_disposed) unawaited(_start());
+      });
+    }
+  }
+
+  void _onLiveState(LiveConnectionState state) {
+    if (_disposed) return;
+    switch (state) {
+      case LiveConnectionState.notFound:
+        setState(() => _status = 'Esta TV não existe mais.');
+      case LiveConnectionState.connecting:
+        if (_image == null) setState(() => _status = 'Conectando à TV…');
+      case LiveConnectionState.open:
+        break;
+    }
+  }
+
+  void _onFrame(Uint8List bytes) {
+    if (_disposed) return;
+    if (_decoding) {
+      // Fica só com o mais novo: o intermediário já está velho.
+      _nextFrame = bytes;
       return;
     }
-    _requestFrame();
+    unawaited(_show(bytes));
   }
 
-  void _retryLater(Duration delay, Future<void> Function() action) {
-    _frameTimer?.cancel();
-    _frameTimer = Timer(delay, () {
-      if (!_disposed) unawaited(action());
-    });
-  }
-
-  void _requestFrame() {
-    if (_disposed) return;
-    _frameTimer?.cancel();
-    unawaited(() async {
-      try {
-        await _api.requestLiveFrame(_id);
-      } on ApiException catch (e) {
-        if (_disposed) return;
-        if (e.status == 429) {
-          // Pedido cedo demais: tenta logo em seguida.
-          _retryLater(liveFrameGap, () async => _requestFrame());
-          return;
-        }
-        setState(() => _status = e.message);
-        _retryLater(const Duration(seconds: 2), () async => _requestFrame());
-        return;
-      }
-      // Se o quadro não chegar, pede de novo.
-      _retryLater(liveFrameWait, () async => _requestFrame());
-    }());
+  Future<void> _show(Uint8List bytes) async {
+    _decoding = true;
+    ui.Image? image;
+    try {
+      image = await ref.read(liveFrameDecoderProvider)(bytes);
+    } on Object {
+      image = null; // Quadro corrompido: segue para o próximo.
+    }
+    if (_disposed) {
+      image?.dispose();
+      return;
+    }
+    if (image != null) {
+      final old = _image;
+      setState(() {
+        _image = image;
+        _status = null;
+      });
+      // Libera o quadro anterior e confirma este só depois de desenhado.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        old?.dispose();
+        _live?.ack();
+      });
+    } else {
+      _live?.ack();
+    }
+    _decoding = false;
+    final next = _nextFrame;
+    _nextFrame = null;
+    if (next != null) unawaited(_show(next));
   }
 
   void _onEvent(Envelope event) {
+    if (_disposed) return;
     final deviceId = event.payload['deviceId'];
     if (deviceId != _id) return;
-    switch (event.type) {
-      case MessageTypes.deviceScreenshot:
-        final DeviceScreenshotEvent shot;
-        try {
-          shot = DeviceScreenshotEvent.fromJson(event.payload);
-        } on ProtocolException {
-          return;
-        }
-        setState(() {
-          _capturedAt = shot.capturedAt;
-          _status = null;
-        });
-        _retryLater(liveFrameGap, () async => _requestFrame());
-      case MessageTypes.deviceInputError:
-        _showNotice('${event.payload['message'] ?? 'A TV não executou.'}');
+    if (event.type == MessageTypes.deviceInputError) {
+      _showNotice('${event.payload['message'] ?? 'A TV não executou.'}');
     }
   }
 
@@ -144,9 +186,10 @@ class _LiveControlPageState extends ConsumerState<LiveControlPage> {
     });
   }
 
-  /// Envia em ordem: cada entrada espera a anterior.
+  /// Envia em ordem: pelo canal ao vivo quando aberto; senão, pela API.
   void _send(RemoteInput input) {
     _queue = _queue.then((_) async {
+      if (_live?.sendInput(input) ?? false) return;
       try {
         await _api.sendRemoteInput(_id, input);
       } on ApiException catch (e) {
@@ -252,7 +295,8 @@ class _LiveControlPageState extends ConsumerState<LiveControlPage> {
     ref.watch(adminEventsProvider);
     final device =
         ref.watch(devicesProvider).value?.where((d) => d.id == _id).firstOrNull;
-    final capturedAt = _capturedAt;
+    final image = _image;
+    final offline = device != null && !device.online;
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -327,24 +371,14 @@ class _LiveControlPageState extends ConsumerState<LiveControlPage> {
                               cursor: SystemMouseCursors.precise,
                               child: ColoredBox(
                                 color: Colors.black,
-                                child: capturedAt == null
+                                child: image == null
                                     ? const Center(
                                         child: CircularProgressIndicator(),
                                       )
-                                    : Image.network(
-                                        _api
-                                            .screenshotUrl(
-                                              _id,
-                                              capturedAt: capturedAt,
-                                            )
-                                            .toString(),
+                                    : RawImage(
                                         key: const ValueKey('tela-da-tv'),
+                                        image: image,
                                         fit: BoxFit.fill,
-                                        // Mantém o quadro anterior enquanto
-                                        // o novo carrega, sem piscar.
-                                        gaplessPlayback: true,
-                                        errorBuilder: (context, error, _) =>
-                                            const SizedBox.shrink(),
                                       ),
                               ),
                             ),
@@ -360,11 +394,12 @@ class _LiveControlPageState extends ConsumerState<LiveControlPage> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: Column(
                 children: [
-                  if (_notice != null || _status != null)
+                  if (_notice != null || _status != null || offline)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
-                        _notice ?? _status!,
+                        _notice ??
+                            (offline ? 'A TV está offline.' : _status!),
                         style: TextStyle(
                           color: _notice != null
                               ? theme.colorScheme.error

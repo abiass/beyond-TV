@@ -35,6 +35,8 @@ import 'realtime/admin_socket.dart';
 import 'realtime/content_sync.dart';
 import 'realtime/device_hub.dart';
 import 'realtime/device_socket.dart';
+import 'realtime/live_socket.dart';
+import 'realtime/live_streams.dart';
 import 'realtime/screenshots.dart';
 import 'schedules/schedule_store.dart';
 
@@ -100,6 +102,7 @@ Handler buildHandler({
     playlists: playlists,
     clock: clock,
   );
+  final live = LiveStreams(hub: hub, screenshots: screenshots);
   final sync = ContentSync(
     devices: devices,
     groups: groups,
@@ -182,10 +185,20 @@ Handler buildHandler({
         hub: hub,
         sync: sync,
         screenshots: screenshots,
+        live: live,
         timeouts: timeouts,
       ).handle,
     )
-    ..get(WsPaths.admin, AdminSocket(sessions: sessions, hub: hub).handle);
+    ..get(WsPaths.admin, AdminSocket(sessions: sessions, hub: hub).handle)
+    ..get(
+      '${WsPaths.live}/<id>',
+      LiveSocket(
+        sessions: sessions,
+        devices: devices,
+        hub: hub,
+        live: live,
+      ).handle,
+    );
 
   return const Pipeline()
       .addMiddleware(requestLogger())
