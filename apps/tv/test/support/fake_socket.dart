@@ -83,9 +83,23 @@ class FakeConnector {
   /// Quantas tentativas ainda falham antes de aceitar.
   int failures = 0;
 
+  /// Quantas tentativas ainda ficam penduradas (sem resposta) antes de
+  /// aceitar, como o upgrade perdido com o PC do servidor suspenso.
+  int hangs = 0;
+
+  /// Tentativas penduradas; o teste pode completar depois para simular uma
+  /// resposta que chega tarde.
+  final List<Completer<WebSocketChannel>> pending = [];
+
   Future<WebSocketChannel> call(Uri uri, Map<String, String> h) async {
     uris.add(uri);
     headers.add(h);
+    if (hangs > 0) {
+      hangs--;
+      final completer = Completer<WebSocketChannel>();
+      pending.add(completer);
+      return completer.future;
+    }
     if (failures > 0) {
       failures--;
       throw const _Refused();

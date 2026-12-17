@@ -40,6 +40,7 @@ void main() {
 
   DeviceConnection make({
     Duration heartbeatEvery = const Duration(seconds: 30),
+    Duration connectTimeout = const Duration(seconds: 10),
     bool withDiscovery = false,
   }) {
     final connection = DeviceConnection(
@@ -54,6 +55,7 @@ void main() {
         random: Random(1),
       ),
       heartbeatEvery: heartbeatEvery,
+      connectTimeout: connectTimeout,
     );
     created.add(connection);
     return connection;
@@ -189,5 +191,49 @@ void main() {
     await _wait();
 
     expect(received, ['algo.novo']);
+  });
+
+  test('conexão pendurada estoura o prazo, vira offline e tenta de novo',
+      () async {
+    connector.hangs = 1;
+    final connection = make(
+      connectTimeout: const Duration(milliseconds: 30),
+    )..start();
+    await _wait(10);
+    expect(connection.status, ConnectionStatus.connecting);
+
+    await _wait(120);
+    expect(connector.uris, hasLength(2));
+    expect(connection.status, ConnectionStatus.online);
+  });
+
+  test('canal que abre depois do prazo é fechado', () async {
+    connector.hangs = 1;
+    make(connectTimeout: const Duration(milliseconds: 30)).start();
+    await _wait(120);
+
+    final late = FakeWebSocketChannel();
+    connector.pending.single.complete(late);
+    await _wait();
+
+    expect(late.closeCode, 1000);
+    expect(late.sent, isEmpty);
+  });
+
+  test('refaz a descoberta já na 1ª falha', () async {
+    connector.failures = 1;
+    discovery.servers = [
+      const ServerAddress(
+        host: '192.168.0.50',
+        name: 'PC-SALA',
+        serverId: 'abc',
+      ),
+    ];
+    final connection = make(withDiscovery: true)..start();
+    await _wait(100);
+
+    expect(discovery.calls, 1);
+    expect(connection.credentials.server.host, '192.168.0.50');
+    expect(connection.status, ConnectionStatus.online);
   });
 }

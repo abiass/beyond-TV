@@ -4,9 +4,9 @@ import 'package:beyond_tv/src/realtime/backoff.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('cresce em dobro e satura em 60 s, com ±20%', () {
+  test('cresce em dobro e satura em 30 s, com ±20%', () {
     final backoff = Backoff(random: Random(7));
-    final expected = [1, 2, 4, 8, 16, 32, 60, 60, 60];
+    final expected = [1, 2, 4, 8, 16, 30, 30, 30];
     for (final seconds in expected) {
       final ms = backoff.next().inMilliseconds;
       expect(ms, inInclusiveRange(seconds * 800, seconds * 1200));

@@ -291,11 +291,15 @@ Todas as mensagens usam o envelope da [seção 7 do plano](PLANO_DE_DESENVOLVIME
    `device.offline`.
 6. Uma segunda conexão da mesma TV fecha a anterior com `4409`.
 
-A TV reconecta com backoff exponencial: 1 s, 2 s, 4 s… até 60 s, com
+Cada tentativa de conexão da TV (TCP + upgrade) tem prazo de 10 s; passou
+disso, conta como falha. Sem o prazo, uma conexão aberta enquanto o PC do
+servidor estava suspenso podia ficar pendurada em "Conectando…" para sempre.
+
+A TV reconecta com backoff exponencial: 1 s, 2 s, 4 s… até 30 s, com
 variação aleatória de ±20%. Uma conexão que durou mais de 60 s zera o
-backoff. Depois de 3 falhas seguidas, a TV refaz a descoberta UDP e, se
-achar um servidor com o mesmo `serverId` em outro IP, atualiza o endereço
-salvo (o PC pode ter trocado de IP pelo DHCP).
+backoff. Na 1ª falha seguida e depois a cada 3 (4ª, 7ª…), a TV refaz a
+descoberta UDP e, se achar um servidor com o mesmo `serverId` em
+outro IP, atualiza o endereço salvo (o PC pode ter trocado de IP pelo DHCP).
 
 ### `WS /ws/admin` (dashboard)
 

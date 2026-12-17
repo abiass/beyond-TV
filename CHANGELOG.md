@@ -7,6 +7,17 @@ o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- As TVs demoravam até 10 minutos (às vezes mais) para voltar a ficar online
+  depois que o PC do servidor saía da suspensão. A tentativa de conexão da
+  TV não tinha prazo: se o upgrade do WebSocket se perdia com o PC dormindo,
+  ela ficava em "Conectando…" esperando uma resposta que nunca vinha. Agora
+  cada tentativa tem 10 s; a espera entre tentativas vai até 30 s (era 60 s)
+  e a TV procura o servidor na rede já na primeira falha.
+- O log do servidor agora registra "TV offline" quando a conexão da TV cai
+  sem ser o servidor quem fechou.
+
 ## [1.3.0] — 2026-12-11
 
 ### Adicionado

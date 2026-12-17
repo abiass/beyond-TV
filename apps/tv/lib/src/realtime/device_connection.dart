@@ -39,6 +39,7 @@ class DeviceConnection extends ChangeNotifier {
     this.connector = ioConnector,
     Backoff? backoff,
     this.heartbeatEvery = heartbeatInterval,
+    this.connectTimeout = defaultConnectTimeout,
     this.currentItem,
     DateTime Function() now = DateTime.now,
   })  : _credentials = credentials,
@@ -50,6 +51,10 @@ class DeviceConnection extends ChangeNotifier {
   final ServerDiscovery? discovery;
   final SocketConnector connector;
   final Duration heartbeatEvery;
+
+  /// Prazo de cada tentativa de conexão (TCP + upgrade). Passou, conta como
+  /// falha e entra no backoff, em vez de ficar em `connecting` para sempre.
+  final Duration connectTimeout;
 
   /// O que a TV está exibindo (a URL), enviado no `hello` e no `heartbeat`.
   final String? Function()? currentItem;
@@ -114,10 +119,19 @@ class DeviceConnection extends ChangeNotifier {
     _setStatus(ConnectionStatus.connecting);
 
     final WebSocketChannel channel;
+    final attempt = connector(_uri, {
+      'authorization': 'Bearer ${_credentials.deviceToken}',
+    });
     try {
-      channel = await connector(_uri, {
-        'authorization': 'Bearer ${_credentials.deviceToken}',
-      });
+      channel = await attempt.timeout(connectTimeout);
+    } on TimeoutException {
+      appLog('Conexão: sem resposta em ${connectTimeout.inSeconds} s');
+      // Se o canal ainda abrir depois do prazo, fecha: a TV já seguiu.
+      unawaited(
+        attempt.then(_closeQuietly, onError: (Object _) {}),
+      );
+      await _scheduleRetry();
+      return;
     } on Object {
       await _scheduleRetry();
       return;
@@ -253,7 +267,9 @@ class DeviceConnection extends ChangeNotifier {
     _retryTimer?.cancel();
     _retryTimer = Timer(delay, _connect);
 
-    if (discovery != null && _backoff.failures % 3 == 0) {
+    // Procura o servidor na rede já na 1ª falha (o IP pode ter mudado à noite)
+    // e depois a cada 3, para não ficar varrendo a rede sem parar.
+    if (discovery != null && _backoff.failures % 3 == 1) {
       if (await _rediscover()) {
         _retryTimer?.cancel();
         unawaited(_connect());

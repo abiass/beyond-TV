@@ -194,6 +194,14 @@ class DeviceSocket {
       onData,
       onError: (Object _) {},
       onDone: () {
+        if (greeted && !closed) {
+          _log.info(
+            LogEvent('TV offline', {
+              'deviceId': device.id,
+              'code': channel.closeCode,
+            }),
+          );
+        }
         closed = true;
         helloTimer?.cancel();
         silenceTimer?.cancel();
