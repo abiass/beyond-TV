@@ -92,8 +92,10 @@ void main() {
     return (channel, inbox);
   }
 
-  Future<ScreenshotRequest> nextRequest(Inbox inbox) async => ScreenshotRequest
-      .fromJson((await inbox.nextOfType(MessageTypes.cmdScreenshot)).payload);
+  Future<ScreenshotRequest> nextRequest(Inbox inbox) async =>
+      ScreenshotRequest.fromJson(
+        (await inbox.nextOfType(MessageTypes.cmdScreenshot)).payload,
+      );
 
   void answer(WebSocketChannel tvChannel, String requestId, Uint8List jpeg) =>
       tvChannel.sink.add(

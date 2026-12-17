@@ -398,8 +398,7 @@ class _LiveControlPageState extends ConsumerState<LiveControlPage> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
-                        _notice ??
-                            (offline ? 'A TV está offline.' : _status!),
+                        _notice ?? (offline ? 'A TV está offline.' : _status!),
                         style: TextStyle(
                           color: _notice != null
                               ? theme.colorScheme.error
