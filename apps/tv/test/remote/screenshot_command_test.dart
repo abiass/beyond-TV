@@ -86,6 +86,32 @@ void main() {
     expect(sent(MessageTypes.error), isEmpty);
   });
 
+  test('controle ao vivo com a tela parada responde "sem mudança"', () async {
+    final capturer = FakeScreenCapturer(
+      image: CapturedImage(bytes: Uint8List(3), mime: 'image/jpeg'),
+    )..unchanged = true;
+    await setUpController(capturer);
+
+    connector.last.serverSend(
+      Envelope.create(
+        MessageTypes.cmdScreenshot,
+        payload: const ScreenshotRequest(
+          requestId: 'q1',
+          maxWidth: liveFrameMaxWidth,
+          skipIfUnchanged: true,
+        ).toJson(),
+      ),
+    );
+    await _wait();
+
+    expect(capturer.skips, [true]);
+    expect(capturer.widths, [liveFrameMaxWidth]);
+    expect(
+      sent(MessageTypes.screenshotResult).single.payload,
+      {'requestId': 'q1', 'unchanged': true},
+    );
+  });
+
   test('falha na captura responde error com a ref do envelope', () async {
     await setUpController(FakeScreenCapturer(error: StateError('boom')));
     final envelope = request();

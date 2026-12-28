@@ -35,4 +35,11 @@ abstract final class MessageTypes {
   /// O pedido saiu da lista (aprovado, recusado, vencido ou cancelado).
   /// Payload: `{ "id" }`.
   static const pairRequestClosed = 'pair_request.closed';
+
+  // Dashboard → servidor, no `/ws/live/<id>`
+  /// O painel terminou de mostrar um quadro e aceita o próximo. Sem payload.
+  static const liveAck = 'live.ack';
+
+  /// Toque, tecla, texto ou rolagem para a TV. Payload: `RemoteInput`.
+  static const liveInput = 'live.input';
 }

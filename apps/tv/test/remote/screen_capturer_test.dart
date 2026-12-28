@@ -24,12 +24,29 @@ void main() {
       return Uint8List.fromList([0xff, 0xd8, 0xff]);
     });
 
-    final image = await PlatformScreenCapturer().capture(maxWidth: 1280);
+    final image = (await PlatformScreenCapturer().capture(maxWidth: 1280))!;
 
     expect(image.mime, 'image/jpeg');
     expect(image.bytes, [0xff, 0xd8, 0xff]);
     expect(calls.single.method, 'capture');
     expect(calls.single.arguments, {'maxWidth': 1280});
+  });
+
+  test('controle ao vivo: repassa skipIfUnchanged e entende "sem mudança"',
+      () async {
+    final calls = <MethodCall>[];
+    mockChannel((call) async {
+      calls.add(call);
+      return PlatformScreenCapturer.unchanged;
+    });
+
+    final image = await PlatformScreenCapturer().capture(
+      maxWidth: 960,
+      skipIfUnchanged: true,
+    );
+
+    expect(image, isNull);
+    expect(calls.single.arguments, {'maxWidth': 960, 'skipIfUnchanged': true});
   });
 
   testWidgets('canal com erro: usa a árvore do Flutter em PNG', (tester) async {

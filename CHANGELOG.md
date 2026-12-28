@@ -7,6 +7,25 @@ o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.4.0] — 2026-12-17
+
+### Mudado
+
+- O controle ao vivo ficou fluido. Antes o painel pedia um quadro, esperava
+  a TV capturar, comprimir e enviar, e só então pedia o próximo: numa TV
+  lenta isso dava de 2 a 5 quadros por segundo. Agora o painel abre um canal
+  próprio (`/ws/live/<id>`) e o servidor mantém dois pedidos na TV ao mesmo
+  tempo: enquanto um quadro viaja, a TV já captura o seguinte. Cada quadro
+  chega pelo próprio canal, sem o aviso seguido de download que custava
+  três idas e voltas por quadro.
+- Com a tela parada, a TV responde "sem mudança" em vez de comprimir e
+  enviar a mesma imagem, e o servidor espaça os pedidos. A TV gasta muito
+  menos CPU com o controle aberto, e o site ou vídeo na tela fica mais leve.
+- Se a TV demora para responder, os quadros diminuem (960 → 720 px de
+  largura) e voltam ao tamanho normal quando ela acelera.
+- Um painel lento (pela internet, por exemplo) recebe sempre o quadro mais
+  novo e pula os outros, sem atrasar quem está na rede local.
+
 ### Corrigido
 
 - As TVs demoravam até 10 minutos (às vezes mais) para voltar a ficar online
@@ -17,6 +36,26 @@ o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   e a TV procura o servidor na rede já na primeira falha.
 - O log do servidor agora registra "TV offline" quando a conexão da TV cai
   sem ser o servidor quem fechou.
+
+## [1.3.0] — 2026-12-11
+
+### Adicionado
+
+- Instalador para Windows (`beyond-tv-…-setup.exe`). O servidor vira um
+  serviço do Windows: liga junto com o PC, mesmo sem ninguém logado, volta
+  sozinho se cair e não deixa janela aberta. O firewall é liberado na
+  instalação, sem a pergunta do Windows. O atalho *Beyond TV* abre o painel
+  numa janela própria.
+- O instalador importa os dados de quem já usava o `Iniciar Beyond TV.bat`
+  (TVs pareadas, mídias, playlists e login), sem alterar a pasta antiga.
+- Os dados passam a ficar em `C:\ProgramData\BeyondTV`: atualizar é só rodar
+  o instalador da versão nova por cima.
+
+### Mudado
+
+- O zip com o `.bat` continua nas releases como versão portátil.
+- O `tool/build-server-windows.ps1` recusa remontar uma pasta de `dist\` que
+  tenha dados de um servidor em uso (`data\`), em vez de apagá-los.
 
 ## [1.2.1] — 2026-10-19
 

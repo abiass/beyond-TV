@@ -1,0 +1,43 @@
+<!--
+  Configuração do serviço do Windows que roda o servidor Beyond TV.
+
+  Lida pelo WinSW (https://github.com/winsw/winsw), instalado como
+  beyond-tv-service.exe ao lado deste arquivo. O instalador
+  (beyond-tv.iss) registra o serviço; não é preciso editar nada aqui.
+
+  %BASE% é a pasta do programa (Arquivos de Programas\Beyond TV) e os
+  dados ficam fora dela, em C:\ProgramData\BeyondTV, para sobreviver a
+  atualizações e à desinstalação.
+-->
+<service>
+  <id>BeyondTV</id>
+  <name>Beyond TV</name>
+  <description>Servidor do Beyond TV: painel, TVs pareadas e descoberta na rede local.</description>
+
+  <executable>%BASE%\bin\beyond-tv-server.exe</executable>
+  <arguments>--web-dir "%BASE%\web" --data-dir "%ProgramData%\BeyondTV\data"</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+
+  <!-- Conta com o mínimo de privilégio. O instalador dá a ela acesso de
+       escrita só em C:\ProgramData\BeyondTV. -->
+  <serviceaccount>
+    <domain>NT AUTHORITY</domain>
+    <user>LocalService</user>
+  </serviceaccount>
+
+  <startmode>Automatic</startmode>
+
+  <!-- Se o servidor cair, sobe de novo: as TVs dependem dele. -->
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <resetfailure>1 hour</resetfailure>
+
+  <!-- O servidor encerra de forma limpa com Ctrl+C (fecha o banco). -->
+  <stoptimeout>15 sec</stoptimeout>
+
+  <logpath>%ProgramData%\BeyondTV\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

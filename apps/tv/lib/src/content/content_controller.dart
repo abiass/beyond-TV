@@ -377,16 +377,30 @@ class ContentController extends ChangeNotifier {
 
     final capturer = screenCapturer;
     if (capturer == null) return fail('Captura indisponível nesta TV.');
-    final CapturedImage image;
+    final CapturedImage? image;
     try {
       final width = request.maxWidth;
       image = await capturer.capture(
         maxWidth: width != null && width > 0 && width < screenshotMaxWidth
             ? width
             : screenshotMaxWidth,
+        skipIfUnchanged: request.skipIfUnchanged,
       );
     } on Object catch (e) {
       return fail('Não foi possível capturar a tela (${e.runtimeType}).');
+    }
+    if (image == null) {
+      // Controle ao vivo com a tela parada: só avisa, sem imagem.
+      if (_disposed) return;
+      connection.send(
+        Envelope.create(
+          MessageTypes.screenshotResult,
+          payload: ScreenshotResult.unchanged(
+            requestId: request.requestId,
+          ).toJson(),
+        ),
+      );
+      return;
     }
     if (!screenshotMimes.contains(image.mime)) {
       return fail('Formato de imagem não suportado.');
@@ -405,7 +419,9 @@ class ContentController extends ChangeNotifier {
         ).toJson(),
       ),
     );
-    appLog('Captura de tela enviada.');
+    // Os quadros do controle ao vivo chegam várias vezes por segundo: só a
+    // captura avulsa (e o primeiro quadro) vão para o log.
+    if (!request.skipIfUnchanged) appLog('Captura de tela enviada.');
   }
 
   Future<void> _onUnpair(Envelope envelope) async {

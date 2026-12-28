@@ -68,6 +68,18 @@ class ScreenshotStore {
     _lastRequest.remove(deviceId);
   }
 
+  /// Esquece o pedido [requestId] sem mexer no intervalo mínimo (ex.: a TV
+  /// não respondeu a tempo no controle ao vivo).
+  void cancelPending(String deviceId, String requestId) =>
+      _pending[deviceId]?.remove(requestId);
+
+  /// Encerra o pedido [requestId] sem imagem (a TV respondeu "sem
+  /// mudança"). Devolve `false` se o pedido não existe ou venceu.
+  bool complete(String deviceId, String requestId) {
+    final pending = _pending[deviceId]?.remove(requestId);
+    return pending != null && !_expired(pending, _clock());
+  }
+
   /// Remove o pedido da TV cujo `cmd.screenshot` tinha o id [ref].
   void dropByRef(String deviceId, String ref) =>
       _pending[deviceId]?.removeWhere((_, p) => p.ref == ref);

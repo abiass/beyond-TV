@@ -10,6 +10,15 @@ abstract final class WsPaths {
 
   /// Eventos ao vivo para o dashboard, autenticada pelo cookie de sessão.
   static const admin = '/ws/admin';
+
+  /// Prefixo do controle ao vivo de uma TV (`/ws/live/<id>`), autenticado
+  /// pelo cookie de sessão. Veja [liveOf].
+  static const live = '/ws/live';
+
+  /// Controle ao vivo da TV [deviceId]: o servidor manda os quadros em
+  /// binário (JPEG) e o painel responde com `live.ack` e `live.input`.
+  static String liveOf(String deviceId) =>
+      '$live/${Uri.encodeComponent(deviceId)}';
 }
 
 /// Intervalo entre os `heartbeat` da TV.
@@ -35,6 +44,9 @@ abstract final class WsCloseCodes {
 
   /// Versão de protocolo incompatível: "atualize o app da TV".
   static const incompatibleVersion = 4426;
+
+  /// A TV pedida no controle ao vivo não existe (ou foi removida).
+  static const notFound = 4404;
 }
 
 /// Payload do `hello`, primeira mensagem da TV em cada conexão.

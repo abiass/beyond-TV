@@ -383,10 +383,6 @@ class ApiClient {
   Future<void> startLiveControl(String id) =>
       _send('POST', '/api/v1/devices/$id/live');
 
-  /// Pede um quadro do controle ao vivo; chega como `device.screenshot`.
-  Future<void> requestLiveFrame(String id) =>
-      _send('POST', '/api/v1/devices/$id/live/frame');
-
   /// Envia um toque, tecla, texto ou rolagem para o site aberto na TV.
   Future<void> sendRemoteInput(String id, RemoteInput input) =>
       _send('POST', '/api/v1/devices/$id/live/input', body: input.toJson());

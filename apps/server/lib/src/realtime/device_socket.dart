@@ -11,6 +11,7 @@ import '../devices/devices.dart';
 import '../logging.dart';
 import 'content_sync.dart';
 import 'device_hub.dart';
+import 'live_streams.dart';
 import 'screenshots.dart';
 
 final _log = Logger('realtime.device');
@@ -42,17 +43,20 @@ class DeviceSocket {
     required DeviceHub hub,
     required ContentSync sync,
     required ScreenshotStore screenshots,
+    required LiveStreams live,
     RealtimeTimeouts timeouts = const RealtimeTimeouts(),
   }) : _devices = devices,
        _hub = hub,
        _sync = sync,
        _screenshots = screenshots,
+       _live = live,
        _timeouts = timeouts;
 
   final DeviceStore _devices;
   final DeviceHub _hub;
   final ContentSync _sync;
   final ScreenshotStore _screenshots;
+  final LiveStreams _live;
   final RealtimeTimeouts _timeouts;
 
   /// Handler da rota; autentica pelo cabeçalho antes do upgrade.
@@ -212,12 +216,9 @@ class DeviceSocket {
   }
 
   void _onScreenshotResult(String deviceId, Envelope envelope) {
-    final String? reason;
-    DateTime? capturedAt;
+    final ScreenshotResult result;
     try {
-      final result = ScreenshotResult.fromJson(envelope.payload);
-      reason = _screenshots.accept(deviceId, result);
-      capturedAt = _screenshots.latest(deviceId)?.capturedAt;
+      result = ScreenshotResult.fromJson(envelope.payload);
     } on ProtocolException {
       _log.warning(
         LogEvent('captura descartada', {
@@ -227,7 +228,17 @@ class DeviceSocket {
       );
       return;
     }
-    if (reason != null || capturedAt == null) {
+    if (result.unchanged) {
+      // Controle ao vivo com a tela parada: não há imagem.
+      if (_screenshots.complete(deviceId, result.requestId)) {
+        _live.onUnchanged(deviceId, result.requestId);
+      }
+      return;
+    }
+    final reason = _screenshots.accept(deviceId, result);
+    final shot = _screenshots.latest(deviceId);
+    if (reason != null || shot == null) {
+      _live.onRejected(deviceId, result.requestId);
       _log.warning(
         LogEvent('captura descartada', {
           'deviceId': deviceId,
@@ -236,6 +247,10 @@ class DeviceSocket {
       );
       return;
     }
+    // Quadro do controle ao vivo: vai direto para quem está assistindo, sem
+    // avisar todos os painéis nem encher o log.
+    if (_live.onFrame(deviceId, result.requestId, shot.bytes)) return;
+    final capturedAt = shot.capturedAt;
     _hub.publish(
       MessageTypes.deviceScreenshot,
       DeviceScreenshotEvent(
@@ -250,6 +265,7 @@ class DeviceSocket {
     try {
       final error = ErrorPayload.fromJson(envelope.payload);
       _screenshots.dropByRef(deviceId, error.ref);
+      _live.onError(deviceId, error.ref);
       if (remoteInputErrors.contains(error.code)) {
         // Quem está controlando a TV precisa saber (ex.: "clique no campo").
         final message = error.message;

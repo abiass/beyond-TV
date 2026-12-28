@@ -113,3 +113,20 @@ Future<WebSocketChannel> connectAdmin(
   addTearDown(() => channel.sink.close());
   return channel;
 }
+
+/// Conecta o painel no controle ao vivo da TV [deviceId] (`/ws/live/<id>`).
+Future<WebSocketChannel> connectLive(
+  TestServer server,
+  Map<String, String> session,
+  String deviceId, {
+  String? origin,
+}) async {
+  final uri = server.uri('/');
+  final channel = IOWebSocketChannel.connect(
+    wsUri(server, WsPaths.liveOf(deviceId)),
+    headers: {'origin': origin ?? 'http://${uri.host}:${uri.port}', ...session},
+  );
+  await channel.ready;
+  addTearDown(() => channel.sink.close());
+  return channel;
+}

@@ -1,12 +1,15 @@
-﻿# Gera o pacote do servidor para Windows: executável, DLLs nativas e o
-# dashboard compilado, prontos para descompactar e rodar.
+﻿# Gera o servidor para Windows: o instalador e a versão portátil (zip com o
+# executável, as DLLs nativas, o dashboard compilado e o .bat).
 #
 # Uso (na raiz do repositório):
 #   powershell -ExecutionPolicy Bypass -File tool\build-server-windows.ps1
 #
 # Resultado em dist\:
-#   beyond-tv-server-<versão>-windows-x64\      pasta pronta para uso
+#   beyond-tv-<versão>-setup.exe                instalador (precisa do Inno Setup 6)
+#   beyond-tv-server-<versão>-windows-x64\      versão portátil, pronta para uso
 #   beyond-tv-server-<versão>-windows-x64.zip   o mesmo, compactado
+#
+# Sem o Inno Setup (winget install JRSoftware.InnoSetup), gera só o zip.
 
 $ErrorActionPreference = 'Stop'
 
@@ -22,6 +25,12 @@ $version = ($pubspec | Select-String '^version:\s*(\S+)').Matches[0].Groups[1].V
 $name = "beyond-tv-server-$version-windows-x64"
 $dist = Join-Path $root 'dist'
 $out = Join-Path $dist $name
+
+# Quem roda o .bat direto do dist\ tem os dados (TVs, mídias, login) em
+# data\. Remontar a pasta apagaria tudo, então para antes de compilar.
+if (Test-Path (Join-Path $out 'data')) {
+  throw "$out\data tem dados de um servidor em uso. Mova a pasta data para fora de dist\ (ou instale pelo setup.exe e importe os dados) antes de gerar o pacote."
+}
 
 function Invoke-Step([string]$title, [string]$dir, [scriptblock]$cmd) {
   Write-Host "==> $title" -ForegroundColor Cyan
@@ -69,6 +78,9 @@ $readme = @"
 Beyond TV - servidor $version para Windows
 ==========================================
 
+Esta é a versão portátil. Para instalar de vez (o servidor sobe junto com
+o PC e o painel ganha um atalho), prefira o beyond-tv-$version-setup.exe.
+
 1. Dê dois cliques em "Iniciar Beyond TV.bat".
    Na primeira vez, o Windows pergunta sobre o firewall: permita o acesso
    em redes PRIVADAS (porta 8787/TCP e 8788/UDP).
@@ -88,5 +100,42 @@ Documentação: https://github.com/abiass/beyond-TV
 $zip = "$out.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $out -DestinationPath $zip
-
 Write-Host "==> Pronto: $zip" -ForegroundColor Green
+
+# ---------- Instalador ----------
+
+$iscc = @(
+  (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source,
+  "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+  "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+  "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+
+if (-not $iscc) {
+  Write-Warning 'Inno Setup 6 não encontrado: o instalador não foi gerado. Instale com "winget install JRSoftware.InnoSetup" e rode de novo.'
+  return
+}
+
+# WinSW: transforma o servidor num serviço do Windows. Versão e hash fixos;
+# a variante .NET 4.6.1 usa o .NET que já vem no Windows 10 e 11.
+$winswVersion = '2.12.0'
+$winswSha256 = 'B5066B7BBDFBA1293E5D15CDA3CAAEA88FBEAB35BD5B38C41C913D492AADFC4F'
+$winsw = Join-Path $root "apps\server\build\winsw-$winswVersion\WinSW.NET461.exe"
+if (-not (Test-Path $winsw) -or (Get-FileHash $winsw -Algorithm SHA256).Hash -ne $winswSha256) {
+  Write-Host "==> Baixando WinSW $winswVersion" -ForegroundColor Cyan
+  New-Item -ItemType Directory -Force (Split-Path $winsw) | Out-Null
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  Invoke-WebRequest -UseBasicParsing -OutFile $winsw `
+    "https://github.com/winsw/winsw/releases/download/v$winswVersion/WinSW.NET461.exe"
+  $hash = (Get-FileHash $winsw -Algorithm SHA256).Hash
+  if ($hash -ne $winswSha256) {
+    Remove-Item -Force $winsw
+    throw "WinSW baixado com hash inesperado ($hash). Download corrompido ou adulterado."
+  }
+}
+
+Invoke-Step 'Instalador (Inno Setup)' (Join-Path $root 'tool\installer') {
+  & $iscc /Q "/DAppVersion=$version" "/DBundleDir=$out" "/DWinSW=$winsw" "/DOutputDir=$dist" beyond-tv.iss
+}
+
+Write-Host "==> Pronto: $(Join-Path $dist "beyond-tv-$version-setup.exe")" -ForegroundColor Green

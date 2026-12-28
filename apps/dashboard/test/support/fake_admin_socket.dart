@@ -8,8 +8,21 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 class FakeAdminSocket
     with StreamChannelMixin<Object?>
     implements WebSocketChannel {
+  FakeAdminSocket() {
+    _controller.foreign.stream.listen(sent.add);
+  }
+
   final _controller = StreamChannelController<Object?>(sync: true);
   int? _closeCode;
+
+  /// O que o dashboard mandou ao servidor, na ordem.
+  final sent = <Object?>[];
+
+  /// Mensagens do dashboard decodificadas, só as do tipo [type].
+  List<Envelope> sentOfType(String type) => [
+        for (final data in sent)
+          if (data is String) Envelope.decode(data),
+      ].where((e) => e.type == type).toList();
 
   /// Entrega [event] ao dashboard, como se viesse do servidor.
   void emit(Envelope event) => _controller.foreign.sink.add(event.encode());

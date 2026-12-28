@@ -140,10 +140,21 @@ class FakeScreenCapturer implements ScreenCapturer {
   Object? error;
   final List<int> widths = [];
 
+  /// Valor de `skipIfUnchanged` de cada chamada.
+  final List<bool> skips = [];
+
+  /// Com `skipIfUnchanged`, responde "sem mudança" (`null`).
+  bool unchanged = false;
+
   @override
-  Future<CapturedImage> capture({required int maxWidth}) async {
+  Future<CapturedImage?> capture({
+    required int maxWidth,
+    bool skipIfUnchanged = false,
+  }) async {
     widths.add(maxWidth);
+    skips.add(skipIfUnchanged);
     if (error != null) throw error!;
+    if (skipIfUnchanged && unchanged) return null;
     return image!;
   }
 }

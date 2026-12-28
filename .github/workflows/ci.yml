@@ -81,6 +81,38 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  build-installer:
+    name: Instalador Windows
+    runs-on: windows-latest
+    needs: analyze-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Inno Setup
+        shell: powershell
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build
+        shell: powershell
+        run: .\tool\build-server-windows.ps1
+
+      # Para testar o instalador sem compilar localmente.
+      - name: Publica o instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: beyond-tv-setup
+          path: dist/beyond-tv-*-setup.exe
+          retention-days: 7
+          if-no-files-found: error
+
   gitleaks:
     name: Varredura de segredos
     runs-on: ubuntu-latest
